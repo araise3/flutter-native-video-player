@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Fork** used by [araise3/frosty](https://github.com/araise3/frosty) (branch `frosty-patches`): on iOS, fixed qualities load the chosen variant directly, so switching is instant and the quality stays locked. See [FORK.md](FORK.md). The rest of this README is upstream's.
+
 # better_native_video_player
 
 [![pub package](https://img.shields.io/pub/v/better_native_video_player.svg)](https://pub.dev/packages/better_native_video_player)
