@@ -70,6 +70,17 @@ class SharedPlayerManager: NSObject {
     /// This ensures media info persists across view recreations and during PiP transitions
     private var mediaInfoCache: [Int: [String: Any]] = [:]
 
+    /// Master playlist each controller loaded, its headers, and whether an
+    /// audio-only variant replaced it. Persists across view recreations (e.g.
+    /// the Dart fullscreen view) so quality switches can return to the master
+    /// playlist from any view.
+    struct PlaybackSource {
+        let masterUrl: URL
+        let headers: [String: String]?
+        var isAudioOnlyVariant: Bool
+    }
+    private var playbackSources: [Int: PlaybackSource] = [:]
+
     /// Controller-level event sinks (persistent, independent of platform views)
     /// These persist to send PiP and AirPlay events even when all views are disposed
     private var controllerEventSinks: [Int: FlutterEventSink] = [:]
@@ -185,6 +196,18 @@ class SharedPlayerManager: NSObject {
         lock.lock()
         defer { lock.unlock() }
         return qualityLevelsCache[controllerId]
+    }
+
+    func setPlaybackSource(_ source: PlaybackSource?, for controllerId: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        playbackSources[controllerId] = source
+    }
+
+    func getPlaybackSource(for controllerId: Int) -> PlaybackSource? {
+        lock.lock()
+        defer { lock.unlock() }
+        return playbackSources[controllerId]
     }
 
     /// Sets media info for a controller
@@ -328,6 +351,7 @@ class SharedPlayerManager: NSObject {
 
         // Remove media info cache
         mediaInfoCache.removeValue(forKey: controllerId)
+        playbackSources.removeValue(forKey: controllerId)
 
         // If this was the controller with automatic PiP, clear it
         if controllerWithAutomaticPiP == controllerId {
@@ -385,6 +409,7 @@ class SharedPlayerManager: NSObject {
         qualitiesCache.removeAll()
         qualityLevelsCache.removeAll()
         mediaInfoCache.removeAll()
+        playbackSources.removeAll()
         controllerWithAutomaticPiP = nil
         controllersWithManualPiP.removeAll()
         activePipControllers.removeAll()

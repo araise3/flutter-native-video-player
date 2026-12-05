@@ -47,8 +47,11 @@ extension VideoPlayerView {
             }
         }
 
-        // Store master playlist URL for reloading after audio-only playback
-        masterPlaylistUrl = url
+        // Store master playlist URL (and headers) for reloading after
+        // audio-only or fixed-quality playback
+        playbackSource = SharedPlayerManager.PlaybackSource(
+            masterUrl: url, headers: headers, isAudioOnlyVariant: false
+        )
 
         // Reset stall recovery guard — a new load invalidates any in-flight seek.
         isRecoveringFromStall = false
@@ -380,12 +383,14 @@ extension VideoPlayerView {
         let isAuto = qualityInfo["isAuto"] as? Bool ?? false
 
         if isAuto {
-            // If currently on audio-only (different item), reload the master playlist
+            // If currently on a single variant (audio-only or a fixed quality),
+            // reload the master playlist so AVPlayer can switch variants again
             if let masterUrl = masterPlaylistUrl,
                let currentUrl = (player?.currentItem?.asset as? AVURLAsset)?.url,
                currentUrl != masterUrl {
                 if let oldItem = player?.currentItem { removeItemObservers(from: oldItem) }
-                let item = AVPlayerItem(url: masterUrl)
+                let item = AVPlayerItem(asset: makeAsset(url: masterUrl))
+                isAudioOnlyVariant = false
                 player?.replaceCurrentItem(with: item)
                 addItemObservers(to: item)
                 configureLiveItem()
@@ -424,9 +429,32 @@ extension VideoPlayerView {
                 player?.replaceCurrentItem(with: item)
                 addItemObservers(to: item)
                 configureLiveItem()
+                isAudioOnlyVariant = true
                 // Disable auto background PiP so audio continues in Dynamic Island
                 pipController?.canStartPictureInPictureAutomaticallyFromInline = false
                 playWhenReady()
+            } else if !urlString.isEmpty, let variantUrl = URL(string: urlString) {
+                // Fixed video quality: load that variant's media playlist
+                // directly instead of capping ABR with preferredMaximumResolution.
+                // The cap only applies from the next segment fetch, so the old
+                // buffer (several seconds) keeps playing at the old quality, and
+                // it is only a ceiling — AVPlayer can still drop below it.
+                // Replacing the item switches after a brief reload and keeps the
+                // chosen quality. Auto reloads the master playlist (above).
+                let currentUrl = (player?.currentItem?.asset as? AVURLAsset)?.url
+                if currentUrl != variantUrl {
+                    if let oldItem = player?.currentItem { removeItemObservers(from: oldItem) }
+                    let item = AVPlayerItem(asset: makeAsset(url: variantUrl))
+                    player?.replaceCurrentItem(with: item)
+                    addItemObservers(to: item)
+                    configureLiveItem()
+                    isAudioOnlyVariant = false
+                    // Restore auto background PiP (disabled for audio-only)
+                    if canStartPictureInPictureAutomatically {
+                        pipController?.canStartPictureInPictureAutomaticallyFromInline = true
+                    }
+                    playWhenReady()
+                }
             } else {
                 // Video quality: if currently on audio-only (different item),
                 // reload the master playlist first so ABR hints work.
@@ -435,7 +463,8 @@ extension VideoPlayerView {
                    let currentUrl = (player?.currentItem?.asset as? AVURLAsset)?.url,
                    currentUrl != masterUrl {
                     if let oldItem = player?.currentItem { removeItemObservers(from: oldItem) }
-                    let item = AVPlayerItem(url: masterUrl)
+                    let item = AVPlayerItem(asset: makeAsset(url: masterUrl))
+                    isAudioOnlyVariant = false
                     player?.replaceCurrentItem(with: item)
                     addItemObservers(to: item)
                     configureLiveItem()
@@ -472,6 +501,14 @@ extension VideoPlayerView {
         }
 
         result(nil)
+    }
+
+    /// Asset for [url] with the headers the master playlist was loaded with.
+    private func makeAsset(url: URL) -> AVURLAsset {
+        if let headers = masterPlaylistHeaders {
+            return AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        }
+        return AVURLAsset(url: url)
     }
 
     /// Starts playback once the current item is ready. Calling play()

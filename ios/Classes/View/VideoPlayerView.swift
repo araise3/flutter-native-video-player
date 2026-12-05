@@ -62,8 +62,34 @@ import QuartzCore
     // (same AVPlayer) so the inline view never loses its shared view. Cleared in deinit.
     var isDartFullscreenView: Bool = false
 
-    // Master playlist URL for reloading after audio-only playback
-    var masterPlaylistUrl: URL?
+    // Master playlist (and headers) for reloading after audio-only or
+    // fixed-quality playback. Shared per controller so a recreated view
+    // (e.g. Dart fullscreen) can still return to it.
+    var localPlaybackSource: SharedPlayerManager.PlaybackSource?
+    var playbackSource: SharedPlayerManager.PlaybackSource? {
+        get {
+            if let id = controllerId, let source = SharedPlayerManager.shared.getPlaybackSource(for: id) {
+                return source
+            }
+            return localPlaybackSource
+        }
+        set {
+            localPlaybackSource = newValue
+            if let id = controllerId {
+                SharedPlayerManager.shared.setPlaybackSource(newValue, for: id)
+            }
+        }
+    }
+    var masterPlaylistUrl: URL? { playbackSource?.masterUrl }
+    var masterPlaylistHeaders: [String: String]? { playbackSource?.headers }
+
+    // True while an audio-only variant is loaded directly. Fixed video
+    // qualities also load a variant directly, so comparing the current URL
+    // with masterPlaylistUrl no longer identifies audio-only.
+    var isAudioOnlyVariant: Bool {
+        get { playbackSource?.isAudioOnlyVariant ?? false }
+        set { playbackSource?.isAudioOnlyVariant = newValue }
+    }
 
     // Store media info for Now Playing
     var currentMediaInfo: [String: Any]?
@@ -887,11 +913,7 @@ import QuartzCore
             // Seek to live edge for live streams — the player drifts behind
             // while backgrounded. Skip during PiP (already playing live),
             // audio-only (seek interrupts audio), and user-paused.
-            let isAudioOnly: Bool = {
-                guard let masterUrl = self.masterPlaylistUrl,
-                      let currentUrl = (self.player?.currentItem?.asset as? AVURLAsset)?.url else { return false }
-                return currentUrl != masterUrl
-            }()
+            let isAudioOnly = self.isAudioOnlyVariant
             if !self.isPipCurrentlyActive, !isAudioOnly,
                let player = self.player,
                (player.rate > 0 || player.timeControlStatus == .waitingToPlayAtSpecifiedRate),
