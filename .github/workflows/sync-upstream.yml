@@ -1,0 +1,48 @@
+# Keeps this fork's frosty-patches branch on top of upstream's, so the
+# Frosty fork (araise3/frosty) gets upstream player fixes. Frosty's
+# SideStore workflow then bumps its pubspec.lock to the new commit.
+#
+# On a merge conflict the run fails (GitHub emails the repo owner). Resolve
+# locally:
+#   git fetch https://github.com/tommyxchow/flutter-native-video-player.git frosty-patches
+#   git merge FETCH_HEAD
+# then push frosty-patches.
+name: Sync upstream frosty-patches
+
+on:
+  schedule:
+    - cron: '0 5 * * *' # daily, an hour before Frosty's SideStore build
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM: tommyxchow/flutter-native-video-player
+  BRANCH: frosty-patches
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+
+      - name: Merge upstream
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" "$BRANCH"
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Already up to date with upstream $BRANCH"
+            exit 0
+          fi
+          if ! git merge --no-edit -m "Merge upstream $BRANCH" FETCH_HEAD; then
+            conflicts=$(git diff --name-only --diff-filter=U)
+            git merge --abort
+            echo "::error::Upstream $BRANCH conflicts with the fork in: $conflicts"
+            exit 1
+          fi
+          git push origin "HEAD:$BRANCH"
