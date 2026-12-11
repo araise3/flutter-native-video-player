@@ -36,6 +36,28 @@ Supporting changes:
 
 Android is unchanged.
 
+### iOS: DVR playback of a growing recording
+
+`setDvrPlayback(true)` on the controller (Dart), `handleSetDvrPlayback` and
+`reportedDurationSeconds` in `VideoPlayerMethodHandler.swift`, the
+`dvrControllers` set in `SharedPlayerManager`.
+
+Frosty's Stream Rewind plays a live broadcast's archive while it's still
+being recorded: an HLS EVENT playlist. AVPlayer gives such an item an
+indefinite duration, which upstream treats as "live": no position or
+duration events, and a jump to the live edge after a stall, returning to
+the foreground or an audio interruption. With DVR playback on:
+
+- `timeUpdate` events carry the position and, as the duration, the end of
+  the seekable range (the newest recorded point, growing as it records);
+- the foreground and interruption paths don't snap to the live edge.
+
+Also, for every item that isn't live (VODs included), stall recovery now
+resumes in place instead of seeking to 2 s before the end of the seekable
+range, which for a VOD is the end of the video.
+
+Android is unchanged (the method isn't implemented there).
+
 ### Daily sync with upstream
 
 `.github/workflows/sync-upstream.yml` merges upstream's `frosty-patches`

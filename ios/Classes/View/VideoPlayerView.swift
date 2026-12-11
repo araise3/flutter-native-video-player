@@ -81,6 +81,13 @@ import QuartzCore
         }
     }
     var masterPlaylistUrl: URL? { playbackSource?.masterUrl }
+
+    // Fork: true while this controller plays a DVR recording that's still
+    // growing (see SharedPlayerManager.dvrControllers).
+    var isDvrPlayback: Bool {
+        guard let controllerIdValue = controllerId else { return false }
+        return SharedPlayerManager.shared.isDvrPlayback(for: controllerIdValue)
+    }
     var masterPlaylistHeaders: [String: String]? { playbackSource?.headers }
 
     // True while an audio-only variant is loaded directly. Fixed video
@@ -489,6 +496,8 @@ import QuartzCore
             handleGetLatencyToLive(result: result)
         case "seekToLiveEdge":
             handleSeekToLiveEdge(result: result)
+        case "setDvrPlayback":
+            handleSetDvrPlayback(call: call, result: result)
         case "dispose":
             handleDispose(result: result)
         default:
@@ -598,7 +607,7 @@ import QuartzCore
 
         // Emit current time and duration
         let currentTimeSeconds = CMTimeGetSeconds(player.currentTime())
-        let durationSeconds = CMTimeGetSeconds(currentItem.duration)
+        let durationSeconds = reportedDurationSeconds(for: currentItem) ?? .nan
 
         if !currentTimeSeconds.isNaN && !durationSeconds.isNaN && durationSeconds > 0 {
             let duration = Int(durationSeconds * 1000)
@@ -656,7 +665,7 @@ import QuartzCore
             // For shared players, only send current playback state and position
             if let player = player, let currentItem = player.currentItem {
                 let currentTimeSeconds = CMTimeGetSeconds(player.currentTime())
-                let durationSeconds = CMTimeGetSeconds(currentItem.duration)
+                let durationSeconds = reportedDurationSeconds(for: currentItem) ?? .nan
 
                 // Check for NaN or invalid times
                 if !currentTimeSeconds.isNaN && !durationSeconds.isNaN {
@@ -914,7 +923,7 @@ import QuartzCore
             // while backgrounded. Skip during PiP (already playing live),
             // audio-only (seek interrupts audio), and user-paused.
             let isAudioOnly = self.isAudioOnlyVariant
-            if !self.isPipCurrentlyActive, !isAudioOnly,
+            if !self.isPipCurrentlyActive, !isAudioOnly, !self.isDvrPlayback,
                let player = self.player,
                (player.rate > 0 || player.timeControlStatus == .waitingToPlayAtSpecifiedRate),
                let item = player.currentItem, item.duration == .indefinite {

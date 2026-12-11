@@ -189,6 +189,20 @@ class VideoPlayerMethodChannel {
     }
   }
 
+  /// Marks the stream as a DVR recording that's still growing (an HLS
+  /// EVENT playlist): iOS then reports its position and length like a VOD
+  /// and never snaps it to the live edge. iOS only.
+  Future<void> setDvrPlayback(bool enabled) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        'setDvrPlayback',
+        <String, Object>{'viewId': primaryPlatformViewId, 'enabled': enabled},
+      );
+    } catch (e) {
+      debugPrint('Error calling setDvrPlayback: $e');
+    }
+  }
+
   /// Gets available subtitle tracks
   Future<List<NativeVideoPlayerSubtitleTrack>>
   getAvailableSubtitleTracks() async {

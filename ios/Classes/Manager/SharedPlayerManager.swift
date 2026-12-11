@@ -81,6 +81,11 @@ class SharedPlayerManager: NSObject {
     }
     private var playbackSources: [Int: PlaybackSource] = [:]
 
+    /// Controllers playing a DVR recording that's still growing (an HLS
+    /// EVENT playlist). Their indefinite duration doesn't mean "live": they
+    /// report position/length like a VOD and never snap to the live edge.
+    private var dvrControllers: Set<Int> = []
+
     /// Controller-level event sinks (persistent, independent of platform views)
     /// These persist to send PiP and AirPlay events even when all views are disposed
     private var controllerEventSinks: [Int: FlutterEventSink] = [:]
@@ -208,6 +213,22 @@ class SharedPlayerManager: NSObject {
         lock.lock()
         defer { lock.unlock() }
         return playbackSources[controllerId]
+    }
+
+    func setDvrPlayback(_ enabled: Bool, for controllerId: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        if enabled {
+            dvrControllers.insert(controllerId)
+        } else {
+            dvrControllers.remove(controllerId)
+        }
+    }
+
+    func isDvrPlayback(for controllerId: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return dvrControllers.contains(controllerId)
     }
 
     /// Sets media info for a controller
@@ -352,6 +373,7 @@ class SharedPlayerManager: NSObject {
         // Remove media info cache
         mediaInfoCache.removeValue(forKey: controllerId)
         playbackSources.removeValue(forKey: controllerId)
+        dvrControllers.remove(controllerId)
 
         // If this was the controller with automatic PiP, clear it
         if controllerWithAutomaticPiP == controllerId {
@@ -410,6 +432,7 @@ class SharedPlayerManager: NSObject {
         qualityLevelsCache.removeAll()
         mediaInfoCache.removeAll()
         playbackSources.removeAll()
+        dvrControllers.removeAll()
         controllerWithAutomaticPiP = nil
         controllersWithManualPiP.removeAll()
         activePipControllers.removeAll()

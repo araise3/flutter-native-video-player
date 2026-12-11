@@ -1748,6 +1748,15 @@ class NativeVideoPlayerController {
     return await _methodChannel?.getLatencyToLive();
   }
 
+  /// Marks the stream as a DVR recording that's still growing (an HLS
+  /// EVENT playlist, like a live broadcast's archive): iOS then reports its
+  /// position and length like a VOD's (the length being the newest recorded
+  /// point) and recovers stalls in place instead of jumping to the live
+  /// edge. Call after [initialize]. iOS only; a no-op elsewhere.
+  Future<void> setDvrPlayback(bool enabled) async {
+    await _methodChannel?.setDvrPlayback(enabled);
+  }
+
   /// Seeks to the live edge of a live HLS stream
   Future<void> seekToLiveEdge() async {
     await _methodChannel?.seekToLiveEdge();

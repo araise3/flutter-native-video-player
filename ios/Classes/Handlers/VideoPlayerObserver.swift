@@ -294,6 +294,18 @@ extension VideoPlayerView {
             return
         }
 
+        // Fork: only a live stream has a live edge to return to. For a VOD
+        // the end of the seekable range is the end of the video, and for a
+        // DVR recording it's the live point the viewer rewound away from,
+        // so resume where playback is instead.
+        if !item.duration.isIndefinite || isDvrPlayback {
+            player.play()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.isRecoveringFromStall = false
+            }
+            return
+        }
+
         if let lastRange = item.seekableTimeRanges.last?.timeRangeValue {
             // Seek to ~2s before the live edge to leave buffer headroom.
             // Seeking to the exact end leaves zero buffer ahead, causing

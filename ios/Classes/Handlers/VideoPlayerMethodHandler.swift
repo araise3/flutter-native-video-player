@@ -547,6 +547,33 @@ extension VideoPlayerView {
         player?.currentItem?.automaticallyPreservesTimeOffsetFromLive = true
     }
 
+    /// Fork: marks this controller's stream as a DVR recording that's still
+    /// growing, or not.
+    func handleSetDvrPlayback(call: FlutterMethodCall, result: @escaping FlutterResult) {
+        let enabled = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? false
+        if let controllerIdValue = controllerId {
+            SharedPlayerManager.shared.setDvrPlayback(enabled, for: controllerIdValue)
+        }
+        result(nil)
+    }
+
+    /// Fork: the length to report for [item], in seconds: its duration, or
+    /// for a DVR recording that's still growing (indefinite duration) the
+    /// end of its seekable range, i.e. the newest recorded point. Nil for
+    /// live streams and while unknown.
+    func reportedDurationSeconds(for item: AVPlayerItem) -> Double? {
+        if !item.duration.isIndefinite {
+            let seconds = CMTimeGetSeconds(item.duration)
+            return seconds.isFinite && seconds > 0 ? seconds : nil
+        }
+        guard isDvrPlayback,
+              let range = item.seekableTimeRanges.last?.timeRangeValue else {
+            return nil
+        }
+        let end = CMTimeGetSeconds(CMTimeRangeGetEnd(range))
+        return end.isFinite && end > 0 ? end : nil
+    }
+
     func handleConfigureForLivePlayback(call: FlutterMethodCall, result: @escaping FlutterResult) {
         configureLiveItem()
         result(nil)
@@ -1069,14 +1096,16 @@ extension VideoPlayerView {
             // Skip the position/duration/timeUpdate computation for live HLS —
             // there's no scrubbing UI on live and computing seekable ranges +
             // sending an event over the channel every second is pure overhead.
-            if currentItem.duration.isIndefinite {
+            // Fork: a DVR recording is indefinite too, but has a position
+            // and a (growing) length to show.
+            if currentItem.duration.isIndefinite && !self.isDvrPlayback {
                 return
             }
 
             // VOD path — live HLS already returned above.
             let currentTime = player.currentTime()
             let positionSeconds = CMTimeGetSeconds(currentTime)
-            let durationSeconds = CMTimeGetSeconds(currentItem.duration)
+            let durationSeconds = self.reportedDurationSeconds(for: currentItem) ?? .nan
 
             // Get buffered position
             var bufferedSeconds = 0.0
